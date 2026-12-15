@@ -621,13 +621,20 @@ class MainViewModel(
 
     private fun MainUiState.withoutMarks(): MainUiState = copy(markedArticleIds = emptySet(), markRangeEndIndex = null)
 
-    /** 一覧を作り直す。行の並びが変わるので選択と印は外し、表示を移す合図を出す。 */
+    /**
+     * 一覧を作り直し、表示を移す合図を出す。
+     *
+     * 表示していた記事が作り直した一覧にもあれば、選んだまま残す。既読にはしない。
+     * 無ければ選択を外す。印は外す。
+     */
     private fun MainUiState.withArrangedArticles(): MainUiState {
-        contentJob?.cancel()
+        val articles = arrangeArticles(loadedArticles, filter, sort, channelNames)
+        val keptIndex = selectedArticle?.let { selected -> articles.indexOfFirst { it.id == selected.id } }?.takeIf { it >= 0 }
+        if (keptIndex == null) contentJob?.cancel()
         return copy(
-            articles = arrangeArticles(loadedArticles, filter, sort, channelNames),
-            selectedArticleIndex = null,
-            articleContent = null,
+            articles = articles,
+            selectedArticleIndex = keptIndex,
+            articleContent = articleContent.takeIf { keptIndex != null },
             listArrangement = listArrangement + 1,
         ).withoutMarks()
     }

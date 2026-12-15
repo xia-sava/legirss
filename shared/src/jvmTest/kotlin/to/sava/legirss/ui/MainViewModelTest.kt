@@ -102,7 +102,7 @@ class MainViewModelTest {
         ).also(MainViewModel::load)
     }
 
-    /** 記事を選ぶと本文を読み出して表示用のブロックにする。一覧を並べ直すと表示は消える。 */
+    /** 記事を選ぶと本文を読み出して表示用のブロックにする。並べ直した一覧にその記事が無ければ、表示は消える。 */
     @Test
     fun showsContentOfSelectedArticle() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = loadedViewModel()
@@ -211,19 +211,25 @@ class MainViewModelTest {
         assertEquals(3, viewModel.state.value.selectionRevealRequest)
     }
 
-    /** 何も選んでいないときに 1 つ上の記事へ移ると、一番下の未読を選ぶ。未読が無ければ一番下の記事を選ぶ。 */
+    /** 何も選んでいないときに 1 つ上の記事へ移ると、一番下の未読を選ぶ。 */
     @Test
     fun selectsLastUnreadWhenNothingSelected() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = loadedViewModel()
 
         viewModel.selectAbove()
-        val withUnread = viewModel.state.value.selectedArticle?.title
+
+        assertEquals("older", viewModel.state.value.selectedArticle?.title)
+    }
+
+    /** 何も選んでおらず未読も無いときに 1 つ上の記事へ移ると、一番下の記事を選ぶ。 */
+    @Test
+    fun selectsLastArticleWhenNothingSelectedAndAllRead() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = loadedViewModel()
+        viewModel.markAllArticles()
         viewModel.setSelectedState(ArticleState.READ)
-        viewModel.selectArticle(0)
-        viewModel.reloadList()
+
         viewModel.selectAbove()
 
-        assertEquals("older", withUnread)
         assertEquals(2, viewModel.state.value.selectedArticleIndex)
     }
 
@@ -639,7 +645,7 @@ class MainViewModelTest {
         assertEquals(0, viewModel.millisUntilNextAutomaticUpdate(intervalMillis = 60_000))
     }
 
-    /** 更新すると新着が一覧に入り、結果がステータスに出る。一覧を並べ直すので選択は外れる。 */
+    /** 更新すると新着が一覧に入り、結果がステータスに出る。並べ直しても、表示していた記事は選んだまま残る。 */
     @Test
     fun reloadsAfterUpdate() = runTest(UnconfinedTestDispatcher()) {
         val viewModel = loadedViewModel()
@@ -652,7 +658,38 @@ class MainViewModelTest {
 
         assertEquals(listOf("fresh", "newer", "older", "read"), viewModel.titles)
         assertEquals("更新しました  新着 1 件", viewModel.state.value.statusMessage)
-        assertNull(viewModel.state.value.selectedArticleIndex)
+        assertEquals("read", viewModel.state.value.selectedArticle?.title)
         assertNull(viewModel.state.value.updateProgress)
+    }
+
+    /** しまっている間に新着が入っても、表示し直したあとは、表示していた記事を新しい位置で選んだまま、本文も出したまま残す。 */
+    @Test
+    fun keepsSelectedArticleWhenShownAgain() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = loadedViewModel()
+        viewModel.selectArticle(0)
+        val shownBefore = viewModel.state.value.articleContent
+        viewModel.setWindowVisible(false)
+        feedBody = freshFeed
+
+        viewModel.updateAutomatically().join()
+        viewModel.setWindowVisible(true)
+
+        assertEquals(listOf("fresh", "older", "read", "newer"), viewModel.titles)
+        assertEquals(3, viewModel.state.value.selectedArticleIndex)
+        assertEquals(shownBefore, viewModel.state.value.articleContent)
+    }
+
+    /** 並べ直しても選んだまま残す記事は、未読に戻してあれば未読のまま残す。 */
+    @Test
+    fun keepsSelectedArticleUnreadWhenRearranged() = runTest(UnconfinedTestDispatcher()) {
+        val viewModel = loadedViewModel()
+        viewModel.selectArticle(0)
+        viewModel.toggleSelectedState()
+
+        viewModel.selectNode(NodeSelection.All)
+
+        assertEquals("newer", viewModel.state.value.selectedArticle?.title)
+        assertEquals(ArticleState.UNREAD, viewModel.state.value.selectedArticle?.state)
+        assertEquals(ArticleState.UNREAD, storedStates()["newer"])
     }
 }
