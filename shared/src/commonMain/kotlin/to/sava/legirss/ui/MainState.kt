@@ -49,7 +49,10 @@ enum class ArticleColumn(val title: String, val hideable: Boolean = true) {
     AUTHOR("作者"),
 }
 
-/** 一覧の並べ替え。既定は閲覧状況順（未読が先）で、同じ状況の中は新しい順。 */
+/**
+ * 一覧の並べ替え。既定は閲覧状況順（未読が先）で、同じ状況の中は新しい順。
+ * 同じ状況の中では、取得日より後の日時を取得日として並べる。
+ */
 data class ArticleSort(
     val column: ArticleColumn = ArticleColumn.STATE,
     val descending: Boolean = false,
@@ -342,7 +345,9 @@ fun arrangeArticles(
         ArticleColumn.AUTHOR -> compareBy { it.author.orEmpty() }
     }
     val ordered = if (sort.descending) primary.reversed() else primary
+    // 既定の並びでは、発売日などの未来の日時を持つ記事が先頭に並び続けないよう、取得日より後の日時は取得日として並べる。
+    val withinState = if (sort.column == ArticleColumn.STATE) ordered.thenByDescending { minOf(it.sortAt, it.fetchedAt) } else ordered
     return rows
         .filter { filter.accepts(it.state) }
-        .sortedWith(ordered.thenByDescending { it.sortAt }.thenBy { it.id })
+        .sortedWith(withinState.thenByDescending { it.sortAt }.thenBy { it.id })
 }
